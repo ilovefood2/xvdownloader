@@ -17,11 +17,12 @@
     if (transfer.chunks.some((chunk) => typeof chunk !== "string")) {
       throw new Error("YouTube player transfer was incomplete");
     }
-    if (typeof globalThis.jsc !== "function") {
+    const solve = globalThis.jsc?.default;
+    if (typeof solve !== "function") {
       throw new Error("YouTube player challenge solver did not load");
     }
 
-    const result = globalThis.jsc({
+    const result = solve({
       type: "player",
       player: transfer.chunks.join(""),
       requests: [

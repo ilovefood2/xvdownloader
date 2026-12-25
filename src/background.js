@@ -292,7 +292,7 @@ function buildFilename(meta, tweetId, ext) {
 // Service workers can't create blob URLs, so segment merging happens in an
 // offscreen document (which also gets host-permission CORS for fetches).
 let creatingOffscreen = null;
-const OFFSCREEN_VERSION = "1.11.54";
+const OFFSCREEN_VERSION = "1.11.57";
 
 async function ensureOffscreen() {
   if (await chrome.offscreen.hasDocument()) {

@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.11.57] - 2026-12-26
+
+### Fixed
+- Updated the bundled EJS player resolver to 0.9.0 for YouTube's current `tcl`
+  players, which failed with `no solutions`. Adapted the browser loader and
+  channel to the new module exports.
+- Updated offscreen document versions so reloaded extensions use the new
+  resolver instead of an older sandbox instance.
+
 ## [1.11.56] - 2026-10-20
 
 ### Fixed

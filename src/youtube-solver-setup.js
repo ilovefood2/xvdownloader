@@ -1,8 +1,13 @@
 "use strict";
 
-// The upstream solver exposes its parser/generator bundle as `lib`; the core
-// expects those names on the global object when its static script executes.
-Object.assign(globalThis, globalThis.lib || {});
+// EJS 0.9 exposes its bundled dependencies through a CommonJS-shaped loader.
+const solverModules = globalThis.lib.lib;
+globalThis.require = (name) => {
+  if (!Object.hasOwn(solverModules, name)) {
+    throw new Error("Unsupported YouTube solver module: " + name);
+  }
+  return solverModules[name];
+};
 
 // The solver prepends an environment shim to the player that assigns
 // `globalThis.location = new URL(…youtube.com…)`. Under Node/Deno that just
@@ -11,10 +16,10 @@ Object.assign(globalThis, globalThis.lib || {});
 // sandbox unloads with its MessagePort and every later YouTube download waits
 // on a dead channel. Redirect that write to an inert property. The core binds
 // `meriyah` when its script loads, so this wrapper must be installed first.
-if (globalThis.meriyah && typeof globalThis.meriyah.parse === "function") {
-  const parse = globalThis.meriyah.parse;
-  globalThis.meriyah = {
-    ...globalThis.meriyah,
+if (solverModules.meriyah && typeof solverModules.meriyah.parse === "function") {
+  const parse = solverModules.meriyah.parse;
+  solverModules.meriyah = {
+    ...solverModules.meriyah,
     parse(code, options) {
       if (typeof code === "string") {
         code = code.replace(/\bglobalThis\.location\s*=/g, "globalThis.__xvdSolverLocation =");
