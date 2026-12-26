@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.11.59] - 2026-12-26
+
+### Fixed
+- Mobile YouTube token bootstrap requests now explicitly select the mobile app.
+  Desktop browsers previously followed a redirect from `m.youtube.com` to
+  `www.youtube.com`, which Chrome blocked as a cross-origin fetch.
+- Network failures retain their player, signed-in session, or token step names
+  instead of reporting only `Failed to fetch`.
+
 ## [1.11.58] - 2026-12-26
 
 ### Fixed

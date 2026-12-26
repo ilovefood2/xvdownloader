@@ -29,7 +29,12 @@
           STEP_TIMEOUT_MS
         );
       }),
-    ]).finally(() => clearTimeout(timer));
+    ]).catch((error) => {
+      if (error?.name === "TypeError") {
+        throw new Error("YouTube token " + step + " failed: " + error.message);
+      }
+      throw error;
+    }).finally(() => clearTimeout(timer));
   }
 
   function decodeBase64(value, frameWindow) {
@@ -99,8 +104,10 @@
   async function loadBootstrap() {
     if (bootstrapCache?.expiresAt > Date.now()) return bootstrapCache.value;
 
+    // Desktop browsers otherwise redirect m.youtube.com to www, which fails CORS.
+    const app = window.location.hostname === "m.youtube.com" ? "m" : "desktop";
     const html = await withTimeout(
-      fetch("/?themeRefresh=1", {
+      fetch("/?themeRefresh=1&app=" + app, {
         credentials: "omit",
         cache: "no-store",
         headers: { "Accept-Language": "en-US,en;q=0.9" },
@@ -309,9 +316,15 @@
       headers,
       body: JSON.stringify({ ...request, context }),
       signal: AbortSignal.timeout(20000),
+    }).catch((error) => {
+      if (error?.name === "TimeoutError") throw new Error("YouTube signed-in player timed out");
+      throw new Error("YouTube signed-in player request failed: " + error.message);
     });
     if (!response.ok) throw new Error("YouTube signed-in player HTTP " + response.status);
-    return { playerResponse: await response.json(), context };
+    const playerResponse = await response.json().catch((error) => {
+      throw new Error("YouTube signed-in player response failed: " + error.message);
+    });
+    return { playerResponse, context };
   }
 
   async function handleRequest(data) {

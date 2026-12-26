@@ -13,7 +13,7 @@ const playable = {
   streamingData: { formats: [{ url: "https://media.example.test/video.mp4", mimeType: "video/mp4", audioQuality: "medium" }] },
 };
 
-async function requestSession({ loggedIn = true, cookie = "SAPISID=fixture-cookie", status = 200, clientName = "MWEB" } = {}) {
+async function requestSession({ loggedIn = true, cookie = "SAPISID=fixture-cookie", status = 200, clientName = "MWEB", networkError = false, bodyError = false, action = "player", origin = "https://www.youtube.com" } = {}) {
   let listener;
   let finish;
   const result = new Promise((resolve) => { finish = resolve; });
@@ -25,21 +25,26 @@ async function requestSession({ loggedIn = true, cookie = "SAPISID=fixture-cooki
     SESSION_INDEX: 1,
   };
   const window = {
-    location: { origin: "https://www.youtube.com" },
+    location: { origin, hostname: new URL(origin).hostname },
     ytcfg: { get: (key) => config[key] },
+    XVDYouTubeBg: { BotGuardClient: {} },
     addEventListener: (_type, callback) => { listener = callback; },
     postMessage: finish,
   };
   vm.runInNewContext(helperSource, {
     window, document: { cookie }, crypto: webcrypto, TextEncoder, structuredClone,
-    AbortSignal, Uint8Array, Date: { now: () => 1700000000000 },
+    AbortSignal, Uint8Array, setTimeout, clearTimeout, Date: { now: () => 1700000000000 },
     fetch: async (url, options) => {
       requests.push({ url, options });
-      return { ok: status === 200, status, json: async () => playable };
+      if (networkError) throw new TypeError("Failed to fetch");
+      return { ok: status === 200, status, text: async () => "", json: async () => {
+        if (bodyError) throw new TypeError("Failed to fetch");
+        return playable;
+      } };
     },
   });
   listener({ source: window, data: {
-    channel: "XVD_YOUTUBE_PAGE_HELPER", type: "request", action: "player", requestId: "test",
+    channel: "XVD_YOUTUBE_PAGE_HELPER", type: "request", action, requestId: "test",
     playerRequest: { videoId, context: { client: { ...mobileContext.client, clientName } } },
   } });
   return { result: await result, requests };
@@ -71,8 +76,18 @@ for (const [input, error] of [
   assert.equal(rejected.requests.length, 0);
 }
 assert.match((await requestSession({ status: 403 })).result.error, /signed-in player HTTP 403/);
+assert.match((await requestSession({ networkError: true })).result.error, /signed-in player request failed: Failed to fetch/);
+assert.match((await requestSession({ bodyError: true })).result.error, /signed-in player response failed: Failed to fetch/);
+assert.match((await requestSession({ action: "token", networkError: true })).result.error, /YouTube token page failed: Failed to fetch/);
+for (const [origin, app] of [["https://m.youtube.com", "m"], ["https://www.youtube.com", "desktop"]]) {
+  const bootstrap = await requestSession({ action: "token", origin });
+  assert.match(bootstrap.result.error, /token challenge was not present/);
+  const url = new URL(bootstrap.requests[0].url, origin);
+  assert.equal(url.origin, origin);
+  assert.equal(url.searchParams.get("app"), app);
+}
 
-async function resolve(anonymousStatus, sessionResponse = { ok: true, playerResponse: playable, context: sessionContext }) {
+async function resolve(anonymousStatus, sessionResponse = { ok: true, playerResponse: playable, context: sessionContext }, failAt = "") {
   const messages = [];
   const stages = [];
   const config = {
@@ -95,6 +110,11 @@ async function resolve(anonymousStatus, sessionResponse = { ok: true, playerResp
     chrome, URL, URLSearchParams, AbortSignal, console,
     fetch: async (url, options) => {
       assert.equal(options.credentials, "omit");
+      if ((failAt === "watch" && url.includes("/watch?")) ||
+          (failAt === "script" && url.endsWith("base.js")) ||
+          (failAt === "player" && url.includes("/youtubei/"))) {
+        throw new TypeError("Failed to fetch");
+      }
       if (url.includes("/watch?")) return { ok: true, text: async () => `ytcfg.set(${JSON.stringify(config)});` };
       if (url.endsWith("base.js")) return { ok: true, text: async () => "signatureTimestamp:20000" };
       return { ok: true, json: async () => anonymousStatus === "OK" ? playable : {
@@ -128,5 +148,8 @@ assert.match((await resolve("LOGIN_REQUIRED", {
   ok: true, context: sessionContext,
   playerResponse: { playabilityStatus: { status: "LOGIN_REQUIRED", reason: "Still requires sign-in" } },
 })).error, /Still requires sign-in/);
+for (const [stage, label] of [["watch", "YouTube watch page"], ["script", "YouTube player script"], ["player", "YouTube player"]]) {
+  assert.equal((await resolve("OK", undefined, stage)).error, `${label} request failed: Failed to fetch`);
+}
 
 console.log("YouTube signed-in player retry, account context, and session rejection: ok");

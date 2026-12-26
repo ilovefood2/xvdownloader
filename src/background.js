@@ -292,7 +292,7 @@ function buildFilename(meta, tweetId, ext) {
 // Service workers can't create blob URLs, so segment merging happens in an
 // offscreen document (which also gets host-permission CORS for fetches).
 let creatingOffscreen = null;
-const OFFSCREEN_VERSION = "1.11.58";
+const OFFSCREEN_VERSION = "1.11.59";
 
 async function ensureOffscreen() {
   if (await chrome.offscreen.hasDocument()) {
@@ -660,6 +660,7 @@ async function fetchYouTube(label, url, options, read, ms = 20000) {
     return await read(response);
   } catch (e) {
     if (e?.name === "TimeoutError") throw new Error(label + " timed out");
+    if (e?.name === "TypeError") throw new Error(label + " request failed: " + e.message);
     throw e;
   }
 }

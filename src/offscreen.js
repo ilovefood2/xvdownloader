@@ -8,7 +8,7 @@
 import { downloadDirect, downloadHls, downloadMux, DownloadControl } from "./hls.js";
 
 const controls = new Map(); // jobId -> DownloadControl
-const OFFSCREEN_VERSION = "1.11.58";
+const OFFSCREEN_VERSION = "1.11.59";
 const YOUTUBE_SOLVER_CHANNEL = "XVD_YOUTUBE_SOLVER";
 const youtubeSolverFrame = document.getElementById("xvd-youtube-solver");
 const youtubeSolverRequests = new Map();
