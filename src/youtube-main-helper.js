@@ -261,7 +261,61 @@
     }
   }
 
+  async function requestSignedInPlayer(data) {
+    const request = data.playerRequest;
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(request?.videoId || "") ||
+        request?.context?.client?.clientName !== "MWEB") {
+      throw new Error("Invalid YouTube session player request");
+    }
+    if (window.ytcfg?.get("LOGGED_IN") !== true) {
+      throw new Error("Sign in to YouTube in this tab, then retry the download");
+    }
+
+    // Keep session credentials in the page realm; only player data crosses the bridge.
+    const cookies = document.cookie.split(";").map((value) => value.trim());
+    const sidCookie = cookies.find((value) => value.startsWith("SAPISID=")) ||
+      cookies.find((value) => value.startsWith("__Secure-3PAPISID="));
+    const sid = sidCookie?.slice(sidCookie.indexOf("=") + 1);
+    if (!sid) throw new Error("YouTube session expired; sign in again and retry");
+
+    const timestamp = Math.floor(Date.now() / 1000);
+    const digest = await crypto.subtle.digest(
+      "SHA-1",
+      new TextEncoder().encode(`${timestamp} ${sid} ${window.location.origin}`)
+    );
+    const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const context = structuredClone(request.context);
+    const liveContext = window.ytcfg.get("INNERTUBE_CONTEXT");
+    const visitorData = liveContext?.client?.visitorData || window.ytcfg.get("VISITOR_DATA");
+    if (visitorData) context.client.visitorData = visitorData;
+    if (liveContext?.user) context.user = structuredClone(liveContext.user);
+    const headers = {
+      "Content-Type": "application/json",
+      "Authorization": `SAPISIDHASH ${timestamp}_${hash}`,
+      "X-Origin": window.location.origin,
+      "X-Youtube-Client-Name": "2",
+      "X-Youtube-Client-Version": context.client.clientVersion,
+      "X-Goog-AuthUser": String(window.ytcfg.get("SESSION_INDEX") || 0),
+    };
+    if (context.client.visitorData) headers["X-Goog-Visitor-Id"] = context.client.visitorData;
+    const pageId = window.ytcfg.get("DELEGATED_SESSION_ID") || context.user?.onBehalfOfUser;
+    if (pageId) headers["X-Goog-PageId"] = pageId;
+
+    const apiKey = window.ytcfg.get("INNERTUBE_API_KEY") || data.apiKey;
+    const response = await fetch("/youtubei/v1/player?prettyPrint=false&key=" + encodeURIComponent(apiKey), {
+      method: "POST",
+      credentials: "include",
+      cache: "no-store",
+      headers,
+      body: JSON.stringify({ ...request, context }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) throw new Error("YouTube signed-in player HTTP " + response.status);
+    return { playerResponse: await response.json(), context };
+  }
+
   async function handleRequest(data) {
+    if (data.action === "player") return requestSignedInPlayer(data);
     const poToken = await mintPoToken(data.contentBinding);
     return { poToken };
   }

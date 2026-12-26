@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.11.58] - 2026-12-26
+
+### Fixed
+- YouTube player requests rejected with `LOGIN_REQUIRED` now retry through the
+  signed-in YouTube tab using its normal session authentication. The retry
+  preserves the selected account and visitor context without exporting cookies.
+- Signed-out or expired sessions report a specific sign-in error.
+
 ## [1.11.57] - 2026-12-26
 
 ### Fixed

@@ -292,7 +292,7 @@ function buildFilename(meta, tweetId, ext) {
 // Service workers can't create blob URLs, so segment merging happens in an
 // offscreen document (which also gets host-permission CORS for fetches).
 let creatingOffscreen = null;
-const OFFSCREEN_VERSION = "1.11.57";
+const OFFSCREEN_VERSION = "1.11.58";
 
 async function ensureOffscreen() {
   if (await chrome.offscreen.hasDocument()) {
@@ -1041,7 +1041,19 @@ async function resolveYouTubeMedia(videoId, tabId, frameId, onStage = () => {}) 
     headers["X-Goog-Visitor-Id"] = context.client.visitorData;
   }
 
-  const data = await fetchYouTube(
+  const playerRequest = {
+    context,
+    videoId: id,
+    playbackContext: {
+      contentPlaybackContext: {
+        html5Preference: "HTML5_PREF_WANTS",
+        ...(signatureTimestamp ? { signatureTimestamp } : {}),
+      },
+    },
+    contentCheckOk: true,
+    racyCheckOk: true,
+  };
+  let data = await fetchYouTube(
     "YouTube player",
     "https://www.youtube.com/youtubei/v1/player?prettyPrint=false&key=" +
       encodeURIComponent(apiKey),
@@ -1050,23 +1062,24 @@ async function resolveYouTubeMedia(videoId, tabId, frameId, onStage = () => {}) 
       credentials: "omit",
       cache: "no-store",
       headers,
-      body: JSON.stringify({
-        context,
-        videoId: id,
-        playbackContext: {
-          contentPlaybackContext: {
-            html5Preference: "HTML5_PREF_WANTS",
-            ...(signatureTimestamp
-              ? { signatureTimestamp }
-              : {}),
-          },
-        },
-        contentCheckOk: true,
-        racyCheckOk: true,
-      }),
+      body: JSON.stringify(playerRequest),
     },
     (response) => response.json()
   );
+  if (data?.playabilityStatus?.status === "LOGIN_REQUIRED" && Number.isInteger(tabId)) {
+    onStage("Using signed-in session...");
+    const session = await chrome.tabs.sendMessage(tabId, {
+      type: "XVD_YOUTUBE_HELPER_PAGE",
+      action: "player",
+      playerRequest,
+      apiKey,
+    }, { frameId: Number.isInteger(frameId) ? frameId : 0 });
+    if (!session?.ok || !session.playerResponse) {
+      throw new Error(session?.error || "YouTube signed-in player request failed");
+    }
+    data = session.playerResponse;
+    pageConfig.INNERTUBE_CONTEXT = session.context;
+  }
   if (data?.playabilityStatus?.status && data.playabilityStatus.status !== "OK") {
     throw new Error(
       data.playabilityStatus.reason ||
